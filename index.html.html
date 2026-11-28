@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>RF4 Bernsteinsee Spot-Rechner</title>
+<style>
+  body { font-family: Arial, sans-serif; background: #1e1e1e; color: #fff; text-align: center; margin: 20px; }
+  .controls, .save-box, .saved-list { margin-bottom: 12px; background: #2c2c2c; padding: 14px; border-radius: 8px; display: inline-block; box-shadow: 0 4px 10px rgba(0,0,0,0.5); max-width: 95vw; }
+  input { padding: 8px; font-size: 15px; border-radius: 4px; border: 1px solid #555; background: #1a1a1a; color: #fff; }
+  input#coordInput { width: 100px; text-align: center; }
+  input#spotNote { width: 240px; }
+  button { padding: 8px 14px; font-size: 15px; cursor: pointer; background: #2e7d32; color: white; border: none; border-radius: 4px; margin-left: 5px; font-weight: bold; }
+  button:hover { background: #388e3c; }
+  button.reset { background: #c62828; }
+  button.save-btn { background: #1565c0; }
+  button.small { padding: 5px 10px; font-size: 13px; }
+  #map-container { position: relative; display: inline-block; cursor: crosshair; border: 2px solid #555; }
+  #map-img { display: block; width: 1300px; max-width: 95vw; height: auto; }
+  canvas { position: absolute; top: 0; left: 0; pointer-events: none; }
+  .info { margin-top: 10px; font-size: 16px; color: #ffd700; }
+  .legend { margin: 10px 0 12px; background: #2c2c2c; padding: 10px 18px; border-radius: 8px; display: inline-block; font-size: 14px; }
+  .legend span { display: inline-block; margin: 0 10px; }
+  .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 5px; vertical-align: middle; border: 1px solid #000; }
+  .saved-list { width: 750px; text-align: left; }
+  .saved-list h3 { margin-top: 0; color: #ffd700; display: flex; justify-content: space-between; align-items: center; }
+  .spot-item { background: #1e1e1e; padding: 10px 14px; margin-bottom: 8px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; border-left: 4px solid #2e7d32; }
+  .spot-text { cursor: pointer; flex-grow: 1; font-size: 15px; }
+  .spot-text:hover { color: #ffd700; }
+  .empty-msg { color: #999; font-style: italic; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="controls">
+  <label for="coordInput">Spot (z.B. 124:66): </label>
+  <input type="text" id="coordInput" placeholder="124:66" onkeydown="if(event.key==='Enter') setSpotFromCoords()">
+  <button onclick="setSpotFromCoords()">Spot setzen</button>
+  <button class="reset" onclick="resetMap()">Zurücksetzen</button>
+  <div class="info" id="output">1. Koordinaten eingeben (oder ans Ufer klicken) &rarr; 2. Bodenstruktur anklicken.</div>
+</div><br>
+<div class="save-box">
+  <label for="spotNote">Notiz: </label>
+  <input type="text" id="spotNote" placeholder="z.B. Muschelbank / Karpfen" onkeydown="if(event.key==='Enter') saveCurrentSpot()">
+  <button class="save-btn" onclick="saveCurrentSpot()">Spot speichern</button>
+</div><br>
+<div id="map-container">
+  <img id="map-img" src="bernsteinsee.png" alt="Bernsteinsee Karte">
+  <canvas id="overlay"></canvas>
+</div><br>
+<div class="legend">
+  <strong>Bodenstrukturen:</strong>
+  <span><i class="dot" style="background:#d4d938;"></i>Muschelbank / Kies</span>
+  <span><i class="dot" style="background:#563c6b;"></i>Schlamm</span>
+  <span><i class="dot" style="background:#2d8a3e;"></i>Kraut / Algen</span>
+  <span><i class="dot" style="background:#38a3c7;"></i>Ton / Tiefes Wasser</span>
+  <span><i class="dot" style="background:#5e6e64;"></i>Lehm / Sand</span>
+</div><br>
+<div class="saved-list">
+  <h3><span>Gespeicherte Spots (anklicken zum Anzeigen)</span><div><button class="save-btn small" onclick="exportSpots()">Exportieren</button><button class="small" onclick="importSpots()">Importieren</button></div></h3>
+  <div id="spotsContainer"></div>
+</div>
+<script>
+  const img = document.getElementById('map-img'), canvas = document.getElementById('overlay'), ctx = canvas.getContext('2d'), output = document.getElementById('output');
+  const MIN_X = 2.4948405837317864, MAX_X = 191.93017756005236, MIN_Y = 19.75304175209581, MAX_Y = 218.99189935723257;
+  let pointA = null, pointB = null, currentStartLabel = "", currentMeters = null;
+  let savedSpots = JSON.parse(localStorage.getItem('rf4_amber_spots')) || [];
+  function resizeCanvas() { canvas.width = img.clientWidth; canvas.height = img.clientHeight; draw(); }
+  img.onload = () => { resizeCanvas(); renderSpots(); };
+  window.addEventListener('resize', resizeCanvas);
+  document.getElementById('map-container').addEventListener('click', (e) => {
+    const rect = img.getBoundingClientRect(), x = e.clientX - rect.left, y = e.clientY - rect.top;
+    if (!pointA) {
+      pointA = { x, y };
+      currentStartLabel = `${Math.round(MIN_X + (x / canvas.width) * (MAX_X - MIN_X))}:${Math.round(MAX_Y - (y / canvas.height) * (MAX_Y - MIN_Y))}`;
+      currentMeters = null;
+      output.innerText = `Startpunkt (${currentStartLabel}) gesetzt! Klicke jetzt auf dein Ziel.`;
+    } else { pointB = { x, y }; calculateDistance(); }
+    draw();
+  });
+  function setSpotFromCoords() {
+    const parts = document.getElementById('coordInput').value.trim().split(':');
+    const cX = parseFloat(parts.at(0)), cY = parseFloat(parts.at(1));
+    if (parts.length !== 2 || isNaN(cX) || isNaN(cY)) { alert("Bitte im Format X:Y eingeben, z.B. 124:66"); return; }
+    pointA = { x: ((cX - MIN_X) / (MAX_X - MIN_X)) * canvas.width, y: canvas.height - (((cY - MIN_Y) / (MAX_Y - MIN_Y)) * canvas.height) };
+    pointB = null; currentStartLabel = `${cX}:${cY}`; currentMeters = null;
+    output.innerText = `Spot ${currentStartLabel} markiert! Klicke jetzt auf eine Bodenstruktur.`;
+    draw();
+  }
+  function calculateDistance() {
+    if (!pointA || !pointB) return;
+    const dx = ((pointB.x - pointA.x) / canvas.width) * (MAX_X - MIN_X), dy = ((pointB.y - pointA.y) / canvas.height) * (MAX_Y - MIN_Y);
+    currentMeters = Math.round(Math.sqrt(dx * dx + dy * dy) * 5);
+    output.innerHTML = `Spot <strong>${currentStartLabel}</strong> &rarr; Empfohlener Clip: <strong>${currentMeters} Meter</strong>`;
+  }
+  function saveCurrentSpot() {
+    if (!pointA) { alert("Bitte zuerst einen Spot auf der Karte setzen!"); return; }
+    const note = document.getElementById('spotNote').value.trim() || "Ohne Notiz";
+    savedSpots.unshift({ id: Date.now(), coords: currentStartLabel, note, meters: currentMeters, rxA: pointA.x / canvas.width, ryA: pointA.y / canvas.height, rxB: pointB ? pointB.x / canvas.width : null, ryB: pointB ? pointB.y / canvas.height : null });
+    localStorage.setItem('rf4_amber_spots', JSON.stringify(savedSpots));
+    document.getElementById('spotNote').value = ""; renderSpots();
+  }
+  function loadSpot(id) {
+    const s = savedSpots.find(x => x.id === id); if (!s) return;
+    pointA = { x: s.rxA * canvas.width, y: s.ryA * canvas.height };
+    pointB = (s.rxB !== null && s.ryB !== null) ? { x: s.rxB * canvas.width, y: s.ryB * canvas.height } : null;
+    currentStartLabel = s.coords; currentMeters = s.meters;
+    output.innerHTML = `Geladen: <strong>${s.coords} &nbsp; ${s.note} &nbsp; (${s.meters ? 'ca. ' + s.meters + 'm' : 'ohne Clip'})</strong>`;
+    draw();
+  }
+  function deleteSpot(id) { savedSpots = savedSpots.filter(x => x.id !== id); localStorage.setItem('rf4_amber_spots', JSON.stringify(savedSpots)); renderSpots(); }
+  function renderSpots() {
+    const c = document.getElementById('spotsContainer');
+    c.innerHTML = savedSpots.length === 0 ? '<div class="empty-msg">Noch keine Spots gespeichert.</div>' : savedSpots.map(s => `<div class="spot-item"><div class="spot-text" onclick="loadSpot(${s.id})"><strong>${s.coords}</strong> &ndash; ${s.note} &ndash; <strong>${s.meters ? 'ca. ' + s.meters + 'm' : ''}</strong></div><button class="reset small" onclick="deleteSpot(${s.id})">Löschen</button></div>`).join('');
+  }
+  function exportSpots() {
+    if (!savedSpots.length) { alert("Keine Spots zum Exportieren."); return; }
+    const d = JSON.stringify(savedSpots);
+    navigator.clipboard.writeText(d).then(() => alert("Spot-Liste kopiert! Einfach bei Discord einfügen.")).catch(() => prompt("Kopieren:", d));
+  }
+  function importSpots() {
+    const inp = prompt("Spot-Code deines Kollegen einfügen:"); if (!inp) return;
+    try { const imp = JSON.parse(inp); if (Array.isArray(imp)) { savedSpots = [...imp, ...savedSpots]; localStorage.setItem('rf4_amber_spots', JSON.stringify(savedSpots)); renderSpots(); alert("Importiert!"); } } catch { alert("Ungültiger Code."); }
+  }
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (pointA) { ctx.fillStyle = '#00ff00'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(pointA.x, pointA.y, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    if (pointB) { ctx.fillStyle = '#ff3333'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(pointB.x, pointB.y, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.strokeStyle = '#ffd700'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(pointA.x, pointA.y); ctx.lineTo(pointB.x, pointB.y); ctx.stroke(); }
+  }
+  function resetMap() { pointA = null; pointB = null; currentStartLabel = ""; currentMeters = null; ctx.clearRect(0, 0, canvas.width, canvas.height); output.innerText = "Karte zurückgesetzt. Koordinaten eingeben oder Startpunkt anklicken."; }
+  renderSpots();
+</script>
+</body>
+</html>
