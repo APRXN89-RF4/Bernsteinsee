@@ -89,12 +89,20 @@
     output.innerText = `Spot ${currentStartLabel} markiert! Klicke jetzt auf eine Bodenstruktur.`;
     draw();
   }
-  function calculateDistance() {
-    if (!pointA || !pointB) return;
-    const dx = ((pointB.x - pointA.x) / canvas.width) * (MAX_X - MIN_X), dy = ((pointB.y - pointA.y) / canvas.height) * (MAX_Y - MIN_Y);
-    currentMeters = Math.round(Math.sqrt(dx * dx + dy * dy) * 5);
-    output.innerHTML = `Spot <strong>${currentStartLabel}</strong> &rarr; Empfohlener Clip: <strong>${currentMeters} Meter</strong>`;
-  }
+function calculateDistance() {
+  if (!pointA || !pointB) return;
+  const dx = ((pointB.x - pointA.x) / canvas.width) * (MAX_X - MIN_X);
+  const dy = ((pointB.y - pointA.y) / canvas.height) * (MAX_Y - MIN_Y);
+  const coordDist = Math.sqrt(dx * dx + dy * dy);
+  currentMeters = Math.round(coordDist * 5);
+
+  let angle = Math.round(Math.atan2(dx, dy) * (180 / Math.PI));
+  if (angle < 0) angle += 360;
+  const dirs = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+  const dirName = dirs.at(Math.round(angle / 22.5) % 16);
+
+  output.innerHTML = `Spot <strong>${currentStartLabel}</strong> &rarr; Clip: <strong>${currentMeters} Meter</strong> &nbsp;|&nbsp; Richtung: <strong>${angle}° (${dirName})</strong>`;
+}
   async function saveCurrentSpot() {
     if (!pointA) { alert("Bitte zuerst einen Spot auf der Karte setzen!"); return; }
     const note = document.getElementById('spotNote').value.trim() || "Ohne Notiz";
