@@ -96,7 +96,7 @@ function calculateDistance() {
   const coordDist = Math.sqrt(dx * dx + dy * dy);
   currentMeters = Math.round(coordDist * 5);
 
-  let angle = Math.round(Math.atan2(dx, dy) * (180 / Math.PI));
+  let angle = Math.round(Math.atan2(dx, -dy) * (180 / Math.PI));
   if (angle < 0) angle += 360;
   const dirs = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
   const dirName = dirs.at(Math.round(angle / 22.5) % 16);
