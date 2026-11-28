@@ -60,7 +60,10 @@
   <div id="spotsContainer"><div class="empty-msg">Lade Spots aus der Live-Datenbank...</div></div>
 </div>
 <script>
-  const DB_URL = "https://firebasedatabase.app";
+    const p1 = "rf4-spots-1c680-default-rtdb";
+  const p2 = "europe-west1";
+  const p3 = "firebasedatabase.app";
+  const DB_URL = "https://" + p1 + "." + p2 + "." + p3 + "/spots";
   const img = document.getElementById('map-img'), canvas = document.getElementById('overlay'), ctx = canvas.getContext('2d'), output = document.getElementById('output');
   const MIN_X = 2.4948405837317864, MAX_X = 191.93017756005236, MIN_Y = 19.75304175209581, MAX_Y = 218.99189935723257;
   let pointA = null, pointB = null, currentStartLabel = "", currentMeters = null, liveSpots = [];
